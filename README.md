@@ -30,4 +30,4 @@ Push to a `main` branch and enable **GitHub Actions** as the Pages source in rep
 
 ## Codec note
 
-Lossless export uses H.264 RGB with `CRF 0`, so decoded pixels are preserved without resizing. This is a losslessly compressed MP4 rather than an uncompressed video stream. Some legacy players do not support H.264 RGB/4:4:4; VLC, current Chrome, and modern editors are recommended.
+Lossless export uses H.264 RGB with `CRF 0`, so decoded pixels are preserved without resizing. The stream is explicitly tagged as full-range sRGB so players do not apply incorrect BT.601/limited-range color conversion. This is a losslessly compressed MP4 rather than an uncompressed video stream. Some legacy players do not support H.264 RGB/4:4:4; VLC, current Chrome, and modern editors are recommended.

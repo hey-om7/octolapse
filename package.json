@@ -1,0 +1,20 @@
+{
+  "name": "octolapse",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2"
+  },
+  "devDependencies": {
+    "@ffmpeg/core": "^0.12.10",
+    "vite": "^7.0.0",
+    "vite-plugin-static-copy": "^3.1.1"
+  }
+}

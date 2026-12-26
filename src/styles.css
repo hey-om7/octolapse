@@ -467,12 +467,6 @@ h1 em {
   background: #1d211d;
 }
 
-.preview-vignette {
-  position: absolute;
-  inset: 0;
-  box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.2);
-  pointer-events: none;
-}
 
 .frame-count {
   position: absolute;

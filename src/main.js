@@ -53,7 +53,7 @@ app.innerHTML = `
         <div>
           <p class="eyebrow">3D PRINT TIMELAPSE STUDIO</p>
           <h1>Still frames. <em>Seamless motion.</em></h1>
-          <p class="intro-copy">Create a smooth, lossless timelapse from your print photos — without sacrificing a single pixel.</p>
+          <p class="intro-copy">Create a smooth, high-quality timelapse from your print photos at their original resolution.</p>
         </div>
         <div class="intro-action">
           <button class="button primary" id="add-top">${icons.plus}<span>Add images</span></button>
@@ -80,7 +80,6 @@ app.innerHTML = `
             </div>
             <div class="preview-wrap" id="preview-wrap" hidden>
               <img id="preview-image" alt="" />
-              <div class="preview-vignette"></div>
               <span class="frame-count" id="frame-count"></span>
             </div>
           </div>
@@ -128,8 +127,8 @@ app.innerHTML = `
           <div class="quality-panel">
             <span class="quality-icon">${icons.check}</span>
             <div>
-              <strong>Lossless source quality</strong>
-              <p>No resizing or quality reduction. Exports use lossless H.264 RGB.</p>
+              <strong>Source resolution</strong>
+              <p>No resizing or filters. Exports use near-lossless H.264.</p>
             </div>
           </div>
 
@@ -179,8 +178,8 @@ app.innerHTML = `
     <span class="dialog-icon">${icons.image}</span>
     <p class="eyebrow">ABOUT OCTOLAPSE</p>
     <h2>Your photos never leave your browser.</h2>
-    <p>Octolapse uses a small editing interface and loads its video encoder only when you export. Frames are processed locally, in source resolution, into a lossless H.264 MP4.</p>
-    <div class="dialog-note">Lossless RGB H.264 may not play in every legacy player. VLC, Chrome, and modern editing apps are recommended.</div>
+    <p>Octolapse uses a small editing interface and loads its video encoder only when you export. Frames are processed locally, in source resolution, into a high-quality H.264 MP4.</p>
+    <div class="dialog-note">For compatibility with everyday players, video color is stored as standard YUV 4:2:0. It looks like your photos but is not a bit-for-bit copy.</div>
     <button class="button primary" id="got-it">Got it</button>
   </dialog>
 `;
@@ -535,7 +534,7 @@ async function ensureFFmpeg() {
   if (ffmpeg?.loaded) return ffmpeg;
   ffmpeg = new FFmpeg();
   ffmpeg.on("progress", ({ progress }) => {
-    if (state.exporting) setProgress(0.15 + progress * 0.8, "Encoding lossless video…");
+    if (state.exporting) setProgress(0.15 + progress * 0.8, "Encoding video…");
   });
   ffmpeg.on("log", ({ message }) => {
     encoderLogs.push(message);
@@ -588,9 +587,7 @@ async function exportVideo() {
     const workDir = `octolapse-${Date.now()}`;
     await engine.createDir(workDir);
     setProgress(0.06, "Reading source images…");
-    const list = [];
     const framePaths = [];
-    const frameDuration = 1 / state.fps;
 
     for (let index = 0; index < state.frames.length; index += 1) {
       const frame = state.frames[index];
@@ -601,46 +598,48 @@ async function exportVideo() {
         framePath,
         await createLosslessPreviewFrame(frame.file, frame.width, frame.height),
       );
-      list.push(`file '${frameName}'`, `duration ${frameDuration.toFixed(8)}`);
       setProgress(
         0.05 + (index / state.frames.length) * 0.1,
         `Reading source images… ${index + 1}/${state.frames.length}`,
       );
     }
-    list.push(`file '${list[list.length - 2].slice(6, -1)}'`);
-    await engine.writeFile(`${workDir}/frames.txt`, list.join("\n"));
-    setProgress(0.15, "Encoding lossless video…");
+    setProgress(0.15, "Encoding video…");
 
+    // yuv420p needs even dimensions; repeat the edge pixel instead of scaling.
+    const padX = state.frameWidth % 2;
+    const padY = state.frameHeight % 2;
+    const filters = [
+      "format=gbrp",
+      ...(padX || padY
+        ? [`pad=iw+${padX}:ih+${padY}`, `fillborders=right=${padX}:bottom=${padY}:mode=smear`]
+        : []),
+      "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int",
+      "format=yuv420p",
+    ];
+
+    // Standard BT.709 YUV: players misread RGB H.264 as YUV, which tints the picture.
     const outputName = `${workDir}/octolapse.mp4`;
     const exitCode = await engine.exec([
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      `${workDir}/frames.txt`,
-      "-r",
+      "-framerate",
       String(state.fps),
-      "-fps_mode",
-      "cfr",
+      "-i",
+      `${workDir}/frame-%05d.png`,
+      "-vf",
+      filters.join(","),
       "-c:v",
-      "libx264rgb",
+      "libx264",
       "-crf",
-      "0",
+      "4",
       "-preset",
-      "ultrafast",
-      "-pix_fmt",
-      "gbrp",
+      "veryfast",
       "-color_range",
-      "pc",
+      "tv",
       "-color_primaries",
       "bt709",
       "-color_trc",
       "iec61966-2-1",
       "-colorspace",
-      "rgb",
-      "-x264-params",
-      "colorprim=bt709:transfer=iec61966-2-1:colormatrix=gbr",
+      "bt709",
       "-movflags",
       "+faststart",
       outputName,
@@ -663,7 +662,7 @@ async function exportVideo() {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
     setProgress(1, "Export complete");
-    showToast("Lossless MP4 exported successfully.");
+    showToast("MP4 exported successfully.");
     window.setTimeout(() => cleanupWorkFiles(engine, workDir, framePaths), 1000);
   } catch (error) {
     if (state.exporting) {
@@ -679,7 +678,6 @@ async function exportVideo() {
 async function cleanupWorkFiles(engine, workDir, framePaths) {
   try {
     for (const framePath of framePaths) await engine.deleteFile(framePath);
-    await engine.deleteFile(`${workDir}/frames.txt`);
     await engine.deleteFile(`${workDir}/octolapse.mp4`);
     await engine.deleteDir(workDir);
   } catch (error) {

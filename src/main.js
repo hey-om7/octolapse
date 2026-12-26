@@ -1,6 +1,5 @@
 import "./styles.css";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
-import { fetchFile } from "@ffmpeg/util";
 
 const icons = {
   image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 15-4.5-4.5L8 19"/></svg>',
@@ -550,6 +549,32 @@ async function ensureFFmpeg() {
   return ffmpeg;
 }
 
+async function createLosslessPreviewFrame(file, width, height) {
+  const bitmap = await createImageBitmap(file, {
+    colorSpaceConversion: "default",
+    premultiplyAlpha: "none",
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", {
+    alpha: true,
+    colorSpace: "srgb",
+    willReadFrequently: false,
+  });
+  if (!context) throw new Error(`Could not prepare ${file.name} for export.`);
+
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const png = await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error(`Could not preserve ${file.name}.`))),
+      "image/png",
+    );
+  });
+  return new Uint8Array(await png.arrayBuffer());
+}
+
 async function exportVideo() {
   if (!state.frames.length || state.exporting || getDimensionSets().size > 1) return;
   stopPlayback();
@@ -568,11 +593,14 @@ async function exportVideo() {
     const frameDuration = 1 / state.fps;
 
     for (let index = 0; index < state.frames.length; index += 1) {
-      const extension = state.frames[index].file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const frameName = `frame-${String(index).padStart(5, "0")}.${extension}`;
+      const frame = state.frames[index];
+      const frameName = `frame-${String(index).padStart(5, "0")}.png`;
       const framePath = `${workDir}/${frameName}`;
       framePaths.push(framePath);
-      await engine.writeFile(framePath, await fetchFile(state.frames[index].file));
+      await engine.writeFile(
+        framePath,
+        await createLosslessPreviewFrame(frame.file, frame.width, frame.height),
+      );
       list.push(`file '${frameName}'`, `duration ${frameDuration.toFixed(8)}`);
       setProgress(
         0.05 + (index / state.frames.length) * 0.1,
@@ -601,8 +629,8 @@ async function exportVideo() {
       "0",
       "-preset",
       "ultrafast",
-      "-vf",
-      "format=gbrp",
+      "-pix_fmt",
+      "gbrp",
       "-color_range",
       "pc",
       "-color_primaries",
@@ -611,6 +639,8 @@ async function exportVideo() {
       "iec61966-2-1",
       "-colorspace",
       "rgb",
+      "-x264-params",
+      "colorprim=bt709:transfer=iec61966-2-1:colormatrix=gbr",
       "-movflags",
       "+faststart",
       outputName,
